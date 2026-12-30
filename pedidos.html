@@ -1,33 +1,41 @@
 <!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pedidos de Cartazes — Molicenter</title>
-<style>body{font-family:system-ui,Arial,sans-serif;margin:0;background:#f2f3f5;color:#1c1c1c}main{max-width:640px;margin:auto;padding:20px}section{background:#fff;border-radius:14px;padding:18px;margin:14px 0;box-shadow:0 1px 4px #0002}label{display:block;margin:12px 0 4px;font-weight:600}input,select,textarea{width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:10px;font-size:16px}button{background:#c8102e;color:#fff;border:0;border-radius:10px;padding:14px 18px;font-size:16px;font-weight:700;width:100%;margin-top:14px}.sec{background:#444}.pedido{border-top:1px solid #ddd;padding:10px 0}.ok{color:#087f23;font-weight:700}small{color:#666}</style>
-<main><h1>Pedido de cartaz</h1><p>Preencha ou grave um áudio. O Molinho confere a fila e imprime.</p>
-<section><form id="f">
-<label>Seu nome/setor</label><input name="quem" required>
-<label>Produto</label><input name="produto" placeholder="Ex.: Leite Italac 1L">
-<label>Quantidade de cartazes</label><input name="qtd" type="number" min="1" value="1">
-<label>Modelo</label><select name="modelo"><option>OFERTA</option><option>APROVEITE</option><option>CLUBE</option></select>
-<label>Preço normal (se souber)</label><input name="preco" inputmode="decimal" placeholder="Ex.: 4,50">
-<label>Preço clube (se for clube)</label><input name="precoClube" inputmode="decimal">
-<label>Observação / lista</label><textarea name="obs" rows="3" placeholder="Pode colar a lista inteira aqui"></textarea>
-<label>Foto da lista/produto</label><input name="foto" type="file" accept="image/*">
-<label>Áudio do pedido</label><input name="audio" type="file" accept="audio/*">
-<button type="button" class="sec" id="rec">Gravar áudio agora</button><p id="recStatus"><small></small></p>
-<button>Enviar pedido</button><p id="msg"></p></form></section>
-<section><h2>Fila neste aparelho</h2><div id="fila"></div><button class="sec" id="exportar">Exportar fila (JSON)</button></section>
-</main><script>
-let audioBlob=null,rec=null,chunks=[];
-const $=s=>document.querySelector(s);
+<title>Pedidos de Cartazes</title>
+<style>*{box-sizing:border-box}body{font-family:system-ui,Arial,sans-serif;margin:0;background:#ece5dd;color:#111;height:100dvh;display:flex;flex-direction:column}header{background:#075e54;color:#fff;padding:14px 16px;font-size:19px;font-weight:700}header small{display:block;font-weight:400;font-size:13px;opacity:.9}#chat{flex:1;overflow:auto;padding:14px}.bolha{background:#dcf8c6;border-radius:12px;padding:10px 12px;margin:8px 0 8px auto;max-width:85%;width:fit-content;box-shadow:0 1px 2px #0002}.bolha img{max-width:220px;border-radius:8px;display:block}.bolha small{color:#555;display:block;text-align:right;margin-top:4px}.sistema{background:#fff;margin:8px auto;text-align:center;max-width:90%}footer{display:flex;gap:8px;padding:10px;background:#f0f0f0;align-items:flex-end}textarea{flex:1;border:0;border-radius:24px;padding:13px 16px;font-size:16px;resize:none;max-height:110px}button{border:0;border-radius:50%;width:52px;height:52px;font-size:23px;background:#25d366;color:#fff;flex:none;cursor:pointer}.anexo{background:#fff;color:#075e54}audio{width:220px}</style>
+<header>🛒 Pedidos de Cartazes<small>Manda igual no WhatsApp: escreve, foto ou áudio</small></header>
+<div id="chat"></div>
+<footer>
+<button class="anexo" id="fotoBtn" title="Foto">📷</button>
+<input type="file" id="foto" accept="image/*" hidden>
+<textarea id="texto" rows="1" placeholder="Ex.: 3 cartazes de maçã oferta 4,50"></textarea>
+<button id="acao" title="Gravar áudio">🎤</button>
+</footer>
+<script>
+const chat=document.querySelector('#chat'),texto=document.querySelector('#texto'),acao=document.querySelector('#acao');
+let rec=null,chunks=[];
 function fila(){return JSON.parse(localStorage.getItem('pedidosCartazes')||'[]')}
-function salvar(x){localStorage.setItem('pedidosCartazes',JSON.stringify(x));render()}
-function render(){const x=fila();$('#fila').innerHTML=x.length?x.map((p,i)=>`<div class="pedido"><b>${p.qtd}x ${p.produto||'pedido por áudio/foto'}</b> — ${p.modelo} ${p.preco?'R$ '+p.preco:''}<br><small>${new Date(p.quando).toLocaleString('pt-BR')} · ${p.quem} · ${p.status}</small><br>${p.obs||''}</div>`).join(''):'<p>Nenhum pedido ainda.</p>'}
-$('#rec').onclick=async()=>{if(rec&&rec.state==='recording'){rec.stop();return}const stream=await navigator.mediaDevices.getUserMedia({audio:true});chunks=[];rec=new MediaRecorder(stream);rec.ondataavailable=e=>chunks.push(e.data);rec.onstop=()=>{audioBlob=new Blob(chunks,{type:rec.mimeType});$('#recStatus').innerHTML='<span class="ok">Áudio gravado.</span>';$('#rec').textContent='Gravar outro áudio';stream.getTracks().forEach(t=>t.stop())};rec.start();$('#rec').textContent='Parar gravação';$('#recStatus').textContent='Gravando...'};
-function lerArquivo(file){return new Promise(r=>{if(!file)return r(null);const fr=new FileReader();fr.onload=()=>r({nome:file.name,tipo:file.type,dados:fr.result});fr.readAsDataURL(file)})}
-$('#f').onsubmit=async e=>{e.preventDefault();const d=new FormData(e.target);const foto=await lerArquivo(d.get('foto').size?d.get('foto'):null);let audio=await lerArquivo(d.get('audio').size?d.get('audio'):null);if(!audio&&audioBlob)audio=await lerArquivo(new File([audioBlob],'audio-pedido.webm',{type:audioBlob.type}));
-const p={id:Date.now(),quando:new Date().toISOString(),quem:d.get('quem'),produto:d.get('produto'),qtd:d.get('qtd'),modelo:d.get('modelo'),preco:d.get('preco'),precoClube:d.get('precoClube'),obs:d.get('obs'),foto,audio,status:'pendente'};
-const endpoint=localStorage.getItem('pedidosEndpoint');
-if(endpoint){try{await fetch(endpoint,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify(p)});p.status='enviado'}catch(err){p.status='pendente (falha no envio)'}}
-const x=fila();x.push(p);salvar(x);e.target.reset();audioBlob=null;$('#msg').innerHTML='<span class="ok">Pedido registrado na fila.</span>'};
-$('#exportar').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(fila(),null,2)],{type:'application/json'}));a.download='pedidos-cartazes.json';a.click()};
-render();
+function hora(iso){return new Date(iso).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}
+function bolha(p){const d=document.createElement('div');d.className='bolha';
+ if(p.tipo==='foto')d.innerHTML=`<img src="${p.dados}"><small>${hora(p.quando)} ✓</small>`;
+ else if(p.tipo==='audio')d.innerHTML=`<audio controls src="${p.dados}"></audio><small>${hora(p.quando)} ✓</small>`;
+ else d.innerHTML=`${p.texto.replace(/</g,'&lt;')}<small>${hora(p.quando)} ✓</small>`;
+ chat.appendChild(d);chat.scrollTop=chat.scrollHeight}
+function sistema(t){const d=document.createElement('div');d.className='bolha sistema';d.textContent=t;chat.appendChild(d)}
+async function enviar(p){p.quando=new Date().toISOString();p.status='pendente';
+ const endpoint=localStorage.getItem('pedidosEndpoint');
+ if(endpoint){try{await fetch(endpoint,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify(p)});p.status='enviado'}catch(e){}}
+ const x=fila();x.push(p);localStorage.setItem('pedidosCartazes',JSON.stringify(x));bolha(p)}
+texto.oninput=()=>{acao.textContent=texto.value.trim()?'➤':'🎤';acao.title=texto.value.trim()?'Enviar':'Gravar áudio'};
+texto.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();acao.click()}};
+acao.onclick=async()=>{
+ if(texto.value.trim()){await enviar({tipo:'texto',texto:texto.value.trim()});texto.value='';texto.oninput();return}
+ if(rec&&rec.state==='recording'){rec.stop();return}
+ try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});chunks=[];rec=new MediaRecorder(stream);
+ rec.ondataavailable=e=>chunks.push(e.data);
+ rec.onstop=()=>{const blob=new Blob(chunks,{type:rec.mimeType});const fr=new FileReader();fr.onload=()=>enviar({tipo:'audio',dados:fr.result});fr.readAsDataURL(blob);acao.textContent='🎤';stream.getTracks().forEach(t=>t.stop())};
+ rec.start();acao.textContent='⏹';sistema('Gravando... toca no botão pra enviar o áudio.');
+ }catch(e){sistema('Não consegui acessar o microfone. Permite o microfone no navegador.')}};
+document.querySelector('#fotoBtn').onclick=()=>document.querySelector('#foto').click();
+document.querySelector('#foto').onchange=e=>{const f=e.target.files[0];if(!f)return;const fr=new FileReader();fr.onload=()=>enviar({tipo:'foto',dados:fr.result});fr.readAsDataURL(f);e.target.value=''};
+sistema('Oi! Manda o pedido do cartaz aqui 👇 Pode escrever, mandar foto da lista ou gravar áudio.');
+fila().forEach(bolha);
 </script></html>
