@@ -6,36 +6,67 @@
 <footer>
 <button class="anexo" id="fotoBtn" title="Foto">📷</button>
 <input type="file" id="foto" accept="image/*" hidden>
-<textarea id="texto" rows="1" placeholder="Ex.: 3 cartazes de maçã oferta 4,50"></textarea>
+<textarea id="texto" rows="1" placeholder="Ex.: 3 cartazes de maçã oferta"></textarea>
 <button id="acao" title="Gravar áudio">🎤</button>
 </footer>
 <script>
+// Fila compartilhada: cada pedido vai para um caminho próprio no MantleDB
+// (grátis, sem conta e sem ativação). Foto/áudio são divididos em pedaços
+// de até ~45 KB porque cada registro aceita no máximo 64 KB.
+// O Molinho lista os caminhos, junta os pedaços e apaga o pedido ao concluir.
+const NS='molicenter-cartazes-40acae9143c8b0b6e055';
+const BASE='https://mantledb.sh/v2/'+NS+'/pedidos/';
 const chat=document.querySelector('#chat'),texto=document.querySelector('#texto'),acao=document.querySelector('#acao');
 let rec=null,chunks=[];
-function fila(){return JSON.parse(localStorage.getItem('pedidosCartazes')||'[]')}
 function hora(iso){return new Date(iso).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}
-function bolha(p){const d=document.createElement('div');d.className='bolha';
- if(p.tipo==='foto')d.innerHTML=`<img src="${p.dados}"><small>${hora(p.quando)} ✓</small>`;
- else if(p.tipo==='audio')d.innerHTML=`<audio controls src="${p.dados}"></audio><small>${hora(p.quando)} ✓</small>`;
- else d.innerHTML=`${p.texto.replace(/</g,'&lt;')}<small>${hora(p.quando)} ✓</small>`;
- chat.appendChild(d);chat.scrollTop=chat.scrollHeight}
-function sistema(t){const d=document.createElement('div');d.className='bolha sistema';d.textContent=t;chat.appendChild(d)}
-async function enviar(p){p.quando=new Date().toISOString();p.status='pendente';
- const endpoint=localStorage.getItem('pedidosEndpoint');
- if(endpoint){try{await fetch(endpoint,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify(p)});p.status='enviado'}catch(e){}}
- const x=fila();x.push(p);localStorage.setItem('pedidosCartazes',JSON.stringify(x));bolha(p)}
+function bolha(p,estado){const d=document.createElement('div');d.className='bolha';
+ if(p.tipo==='foto')d.innerHTML=`<img src="${p.dados}"><small>${hora(p.quando)} ${estado}</small>`;
+ else if(p.tipo==='audio')d.innerHTML=`<audio controls src="${p.dados}"></audio><small>${hora(p.quando)} ${estado}</small>`;
+ else d.innerHTML=`${p.texto.replace(/</g,'&lt;')}<small>${hora(p.quando)} ${estado}</small>`;
+ chat.appendChild(d);chat.scrollTop=chat.scrollHeight;return d}
+function sistema(t){const d=document.createElement('div');d.className='bolha sistema';d.textContent=t;chat.appendChild(d);chat.scrollTop=chat.scrollHeight}
+async function post(caminho,obj){
+ const r=await fetch(BASE+caminho,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)});
+ if(!r.ok)throw new Error('HTTP '+r.status);
+ return r}
+async function enviar(p){
+ p.id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+ p.quando=new Date().toISOString();
+ p.quem=localStorage.getItem('pedidosNome')||'';
+ const d=bolha(p,'🕐 enviando…');
+ try{
+  const dados=p.dados||'';
+  const pedacos=[];
+  for(let i=0;i<dados.length;i+=45000)pedacos.push(dados.slice(i,i+45000));
+  for(let i=0;i<pedacos.length;i++)
+   await post(p.id+'/parte-'+i,{parte:i,dados:pedacos[i]});
+  // O registro principal vai por último: se ele existe, o pedido está completo.
+  await post(p.id,{id:p.id,tipo:p.tipo,texto:p.texto||'',quando:p.quando,quem:p.quem,partes:pedacos.length,status:'pendente'});
+  d.querySelector('small').textContent=hora(p.quando)+' ✓✓ chegou na fila';
+ }catch(e){
+  d.querySelector('small').textContent=hora(p.quando)+' ⚠️ não chegou, tenta de novo';
+  sistema('Não consegui entregar esse pedido. Confere a internet e manda de novo, por favor.');
+ }}
 texto.oninput=()=>{acao.textContent=texto.value.trim()?'➤':'🎤';acao.title=texto.value.trim()?'Enviar':'Gravar áudio'};
 texto.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();acao.click()}};
 acao.onclick=async()=>{
- if(texto.value.trim()){await enviar({tipo:'texto',texto:texto.value.trim()});texto.value='';texto.oninput();return}
+ if(texto.value.trim()){const t=texto.value.trim();texto.value='';texto.oninput();await enviar({tipo:'texto',texto:t});return}
  if(rec&&rec.state==='recording'){rec.stop();return}
- try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});chunks=[];rec=new MediaRecorder(stream);
+ try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});chunks=[];rec=new MediaRecorder(stream,{audioBitsPerSecond:24000});
  rec.ondataavailable=e=>chunks.push(e.data);
  rec.onstop=()=>{const blob=new Blob(chunks,{type:rec.mimeType});const fr=new FileReader();fr.onload=()=>enviar({tipo:'audio',dados:fr.result});fr.readAsDataURL(blob);acao.textContent='🎤';stream.getTracks().forEach(t=>t.stop())};
  rec.start();acao.textContent='⏹';sistema('Gravando... toca no botão pra enviar o áudio.');
  }catch(e){sistema('Não consegui acessar o microfone. Permite o microfone no navegador.')}};
 document.querySelector('#fotoBtn').onclick=()=>document.querySelector('#foto').click();
-document.querySelector('#foto').onchange=e=>{const f=e.target.files[0];if(!f)return;const fr=new FileReader();fr.onload=()=>enviar({tipo:'foto',dados:fr.result});fr.readAsDataURL(f);e.target.value=''};
-sistema('Oi! Manda o pedido do cartaz aqui 👇 Pode escrever, mandar foto da lista ou gravar áudio.');
-fila().forEach(bolha);
+document.querySelector('#foto').onchange=e=>{const f=e.target.files[0];if(!f)return;
+ // Reduz a foto pra caber na fila sem perder a leitura da lista.
+ const img=new Image();img.onload=()=>{const esc=Math.min(1,1100/img.width);
+  const c=document.createElement('canvas');c.width=img.width*esc;c.height=img.height*esc;
+  c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  enviar({tipo:'foto',dados:c.toDataURL('image/jpeg',0.72)});URL.revokeObjectURL(img.src)};
+ img.src=URL.createObjectURL(f);e.target.value=''};
+if(!localStorage.getItem('pedidosNome')){
+ const nome=prompt('Seu nome (pra saber quem pediu o cartaz):');
+ if(nome)localStorage.setItem('pedidosNome',nome.trim())}
+sistema('Oi! Manda o pedido do cartaz aqui 👇 Pode escrever, mandar foto da lista ou gravar áudio. Quando aparecer ✓✓, chegou na fila do Molinho.');
 </script></html>
